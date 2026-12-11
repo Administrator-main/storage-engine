@@ -1,0 +1,13 @@
+build/
+build-*/
+data/
+datasets/
+profiles/
+.DS_Store
+.env
+.venv/
+__pycache__/
+*.prof
+*.log
+*.o
+*.a
