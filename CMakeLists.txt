@@ -108,3 +108,20 @@ add_test(
     NAME recovery_tests
     COMMAND test_recovery
 )
+
+target_sources(storagecore_engine PRIVATE
+    src/crc32.cpp
+)
+
+add_executable(test_crc32
+    tests/test_crc32.cpp
+)
+
+target_link_libraries(
+    test_crc32 PRIVATE storagecore_engine
+)
+
+add_test(
+    NAME crc32_tests
+    COMMAND test_crc32
+)
