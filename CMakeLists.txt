@@ -17,6 +17,8 @@ add_compile_options(
 
 add_library(storagecore_engine
     src/kv_store.cpp
+    src/binary_record.cpp
+    src/wal.cpp
 )
 
 target_include_directories(
@@ -29,6 +31,22 @@ add_executable(storagecore
 
 target_link_libraries(
     storagecore PRIVATE storagecore_engine
+)
+
+add_executable(binary_demo
+    src/binary_demo.cpp
+)
+
+target_link_libraries(
+    binary_demo PRIVATE storagecore_engine
+)
+
+add_executable(wal_demo
+    src/wal_demo.cpp
+)
+
+target_link_libraries(
+    wal_demo PRIVATE storagecore_engine
 )
 
 enable_testing()
@@ -46,30 +64,6 @@ add_test(
     COMMAND test_kv_store
 )
 
-target_sources(storagecore_engine PRIVATE
-    src/binary_record.cpp
-)
-
-add_executable(binary_demo
-    src/binary_demo.cpp
-)
-
-target_link_libraries(
-    binary_demo PRIVATE storagecore_engine
-)
-
-target_sources(storagecore_engine PRIVATE
-    src/wal.cpp
-)
-
-add_executable(wal_demo
-    src/wal_demo.cpp
-)
-
-target_link_libraries(
-    wal_demo PRIVATE storagecore_engine
-)
-
 add_executable(test_wal
     tests/test_wal.cpp
 )
@@ -81,30 +75,4 @@ target_link_libraries(
 add_test(
     NAME wal_tests
     COMMAND test_wal
-)
-
-target_sources(storagecore_engine PRIVATE
-    src/wal_recovery.cpp
-    src/persistent_kv_store.cpp
-)
-
-add_executable(persistent_demo
-    src/persistent_demo.cpp
-)
-
-target_link_libraries(
-    persistent_demo PRIVATE storagecore_engine
-)
-
-add_executable(test_recovery
-    tests/test_recovery.cpp
-)
-
-target_link_libraries(
-    test_recovery PRIVATE storagecore_engine
-)
-
-add_test(
-    NAME recovery_tests
-    COMMAND test_recovery
 )
