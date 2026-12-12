@@ -82,3 +82,29 @@ add_test(
     NAME wal_tests
     COMMAND test_wal
 )
+
+target_sources(storagecore_engine PRIVATE
+    src/wal_recovery.cpp
+    src/persistent_kv_store.cpp
+)
+
+add_executable(persistent_demo
+    src/persistent_demo.cpp
+)
+
+target_link_libraries(
+    persistent_demo PRIVATE storagecore_engine
+)
+
+add_executable(test_recovery
+    tests/test_recovery.cpp
+)
+
+target_link_libraries(
+    test_recovery PRIVATE storagecore_engine
+)
+
+add_test(
+    NAME recovery_tests
+    COMMAND test_recovery
+)

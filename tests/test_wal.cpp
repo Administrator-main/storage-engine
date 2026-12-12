@@ -1,3 +1,4 @@
+#include <unistd.h>
 #include "wal.hpp"
 #include "binary_record.hpp"
 
