@@ -61,7 +61,7 @@ int main() {
         check(input.is_open(), "Cannot read WAL");
         validate_wal_header(input);
 
-        
+
 
         auto first = read_wal_record(input);
 
@@ -75,7 +75,7 @@ int main() {
 
         std::cout << "[PASS] PUT record\n";
 
-        
+
 
         auto second = read_wal_record(input);
 
@@ -89,7 +89,7 @@ int main() {
 
         std::cout << "[PASS] Overwrite history\n";
 
-        
+
 
         auto third = read_wal_record(input);
 
