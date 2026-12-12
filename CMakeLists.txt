@@ -125,3 +125,7 @@ add_test(
     NAME crc32_tests
     COMMAND test_crc32
 )
+
+target_sources(storagecore_engine PRIVATE
+    src/wal_format.cpp
+)

@@ -1,3 +1,4 @@
+#include "wal_format.hpp"
 #include <unistd.h>
 #include "wal.hpp"
 #include "binary_record.hpp"
@@ -58,13 +59,15 @@ int main() {
         std::ifstream input(path, std::ios::binary);
 
         check(input.is_open(), "Cannot read WAL");
+        validate_wal_header(input);
 
-        check(input.get() == 1, "Invalid PUT type");
+        
 
-        auto first = read_record(input);
+        auto first = read_wal_record(input);
 
         check(
             first &&
+            first->operation == WALOperation::Put &&
             first->key == "key" &&
             first->value == "first",
             "Invalid first record"
@@ -72,12 +75,13 @@ int main() {
 
         std::cout << "[PASS] PUT record\n";
 
-        check(input.get() == 1, "Invalid PUT type");
+        
 
-        auto second = read_record(input);
+        auto second = read_wal_record(input);
 
         check(
             second &&
+            second->operation == WALOperation::Put &&
             second->key == "key" &&
             second->value == "second",
             "Invalid second record"
@@ -85,12 +89,13 @@ int main() {
 
         std::cout << "[PASS] Overwrite history\n";
 
-        check(input.get() == 2, "Invalid DELETE type");
+        
 
-        auto third = read_record(input);
+        auto third = read_wal_record(input);
 
         check(
             third &&
+            third->operation == WALOperation::Delete &&
             third->key == "key" &&
             third->value.empty(),
             "Invalid DELETE record"

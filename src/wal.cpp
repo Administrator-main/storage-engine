@@ -1,10 +1,11 @@
 #include "wal.hpp"
-#include "binary_record.hpp"
+#include "wal_format.hpp"
 
 #include <fcntl.h>
 #include <unistd.h>
+#include <sys/stat.h>
 #include <cerrno>
-#include <sstream>
+#include <fstream>
 #include <stdexcept>
 #include <system_error>
 
@@ -25,6 +26,50 @@ WriteAheadLog::WriteAheadLog(
             std::generic_category(),
             "Cannot open WAL"
         );
+    }
+
+    try {
+        struct stat info{};
+
+        if (::fstat(fd_, &info) == -1) {
+            throw std::system_error(
+                errno,
+                std::generic_category(),
+                "Cannot inspect WAL"
+            );
+        }
+
+        if (!S_ISREG(info.st_mode)) {
+            throw std::runtime_error(
+                "WAL must be a regular file"
+            );
+        }
+
+        if (info.st_size == 0) {
+            write_all(wal_header());
+            sync();
+        } else {
+            std::ifstream input(
+                path,
+                std::ios::binary
+            );
+
+            if (!input) {
+                throw std::runtime_error(
+                    "Cannot validate existing WAL"
+                );
+            }
+
+            validate_wal_header(input);
+
+            while (read_wal_record(input)) {
+            }
+        }
+
+    } catch (...) {
+        ::close(fd_);
+        fd_ = -1;
+        throw;
     }
 }
 
@@ -95,15 +140,9 @@ void WriteAheadLog::append(
         );
     }
 
-    std::ostringstream buffer(
-        std::ios::out | std::ios::binary
+    const auto bytes = encode_wal_record(
+        {operation, key, value}
     );
-
-    buffer.put(static_cast<char>(operation));
-
-    write_record(buffer, {key, value});
-
-    const auto bytes = buffer.str();
 
     try {
         write_all(bytes);
