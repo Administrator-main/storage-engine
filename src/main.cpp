@@ -1,7 +1,27 @@
 #include <iostream>
+#include "kv_store.hpp"
 
 int main() {
-    std::cout << "StorageCore v0.1.0\n";
-    std::cout << "Persistent Key-Value Storage Engine\n";
+    KVStore store;
+
+    store.put("name", "Shuhei");
+    store.put("language", "C++20");
+    store.put("project", "StorageCore");
+
+    const auto value = store.get("language");
+
+    if (value.has_value()) {
+        std::cout << "GET language: "
+                  << value.value() << '\n';
+    }
+
+    std::cout << "Size: "
+              << store.size() << '\n';
+
+    store.erase("name");
+
+    std::cout << "Size after erase: "
+              << store.size() << '\n';
+
     return 0;
 }

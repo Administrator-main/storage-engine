@@ -15,6 +15,33 @@ add_compile_options(
     -Wpedantic
 )
 
+add_library(storagecore_engine
+    src/kv_store.cpp
+)
+
+target_include_directories(
+    storagecore_engine PUBLIC include
+)
+
 add_executable(storagecore
     src/main.cpp
+)
+
+target_link_libraries(
+    storagecore PRIVATE storagecore_engine
+)
+
+enable_testing()
+
+add_executable(test_kv_store
+    tests/test_kv_store.cpp
+)
+
+target_link_libraries(
+    test_kv_store PRIVATE storagecore_engine
+)
+
+add_test(
+    NAME kv_store_tests
+    COMMAND test_kv_store
 )
