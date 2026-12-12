@@ -45,3 +45,15 @@ add_test(
     NAME kv_store_tests
     COMMAND test_kv_store
 )
+
+target_sources(storagecore_engine PRIVATE
+    src/binary_record.cpp
+)
+
+add_executable(binary_demo
+    src/binary_demo.cpp
+)
+
+target_link_libraries(
+    binary_demo PRIVATE storagecore_engine
+)
