@@ -57,3 +57,28 @@ add_executable(binary_demo
 target_link_libraries(
     binary_demo PRIVATE storagecore_engine
 )
+
+target_sources(storagecore_engine PRIVATE
+    src/wal.cpp
+)
+
+add_executable(wal_demo
+    src/wal_demo.cpp
+)
+
+target_link_libraries(
+    wal_demo PRIVATE storagecore_engine
+)
+
+add_executable(test_wal
+    tests/test_wal.cpp
+)
+
+target_link_libraries(
+    test_wal PRIVATE storagecore_engine
+)
+
+add_test(
+    NAME wal_tests
+    COMMAND test_wal
+)
