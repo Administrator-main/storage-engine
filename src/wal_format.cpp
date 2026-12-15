@@ -50,8 +50,14 @@ void read_exact(
     );
 
     if (!input) {
+        if (input.eof() && !input.bad()) {
+            throw TruncatedWALRecord(
+                "Incomplete WAL record"
+            );
+        }
+
         throw std::runtime_error(
-            "Truncated or unreadable WAL record"
+            "WAL I/O error"
         );
     }
 }

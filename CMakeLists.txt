@@ -129,3 +129,21 @@ add_test(
 target_sources(storagecore_engine PRIVATE
     src/wal_format.cpp
 )
+
+add_executable(wal_inspector
+    src/wal_inspector.cpp
+)
+
+target_link_libraries(
+    wal_inspector PRIVATE storagecore_engine
+)
+
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
+add_test(
+    NAME wal_inspector_tests
+    COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_wal_inspector.py
+        $<TARGET_FILE:persistent_demo>
+        $<TARGET_FILE:wal_inspector>
+)

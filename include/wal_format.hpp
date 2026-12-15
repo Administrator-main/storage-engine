@@ -23,3 +23,10 @@ std::string encode_wal_record(
 std::optional<WALRecord> read_wal_record(
     std::istream& input
 );
+
+#include <stdexcept>
+
+class TruncatedWALRecord : public std::runtime_error {
+public:
+    using std::runtime_error::runtime_error;
+};
