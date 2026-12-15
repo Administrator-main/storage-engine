@@ -147,3 +147,20 @@ add_test(
         $<TARGET_FILE:persistent_demo>
         $<TARGET_FILE:wal_inspector>
 )
+
+target_sources(storagecore_engine PRIVATE
+    src/wal_frame.cpp
+)
+
+add_executable(test_wal_frame
+    tests/test_wal_frame.cpp
+)
+
+target_link_libraries(
+    test_wal_frame PRIVATE storagecore_engine
+)
+
+add_test(
+    NAME wal_frame_tests
+    COMMAND test_wal_frame
+)
