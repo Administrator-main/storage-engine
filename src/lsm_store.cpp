@@ -1,0 +1,350 @@
+#include "lsm_store.hpp"
+#include "wal_format.hpp"
+#include "flush.hpp"
+
+#include <fcntl.h>
+#include <unistd.h>
+#include <sys/file.h>
+
+#include <cerrno>
+#include <charconv>
+#include <fstream>
+#include <limits>
+#include <map>
+#include <stdexcept>
+#include <system_error>
+
+namespace {
+
+std::string segment_name(
+    std::uint64_t generation,
+    const std::string& extension
+) {
+    return "segment-" +
+        std::to_string(generation) + extension;
+}
+
+void sync_directory(
+    const std::filesystem::path& path
+) {
+    const int fd = ::open(
+        path.c_str(),
+        O_RDONLY | O_DIRECTORY | O_CLOEXEC
+    );
+
+    if (fd == -1) {
+        throw std::system_error(
+            errno,
+            std::generic_category(),
+            "Cannot open database directory"
+        );
+    }
+
+    int result;
+
+    do {
+        result = ::fsync(fd);
+    } while (result == -1 && errno == EINTR);
+
+    const int error = errno;
+
+    ::close(fd);
+
+    if (result == -1) {
+        throw std::system_error(
+            error,
+            std::generic_category(),
+            "Directory sync failed"
+        );
+    }
+}
+
+struct SegmentState {
+    bool wal = false;
+    bool sstable = false;
+};
+
+}
+
+LSMStore::LSMStore(
+    const std::filesystem::path& directory
+)
+    : directory_(directory) {
+
+    if (!std::filesystem::is_directory(directory_)) {
+        throw std::runtime_error(
+            "Database directory must exist"
+        );
+    }
+
+    const auto lock_path = directory_ / ".lsm.lock";
+
+    lock_fd_ = ::open(
+        lock_path.c_str(),
+        O_CREAT | O_RDWR | O_CLOEXEC,
+        0644
+    );
+
+    if (lock_fd_ == -1) {
+        throw std::system_error(
+            errno,
+            std::generic_category(),
+            "Cannot open database lock"
+        );
+    }
+
+    try {
+        int result;
+
+        do {
+            result = ::flock(
+                lock_fd_,
+                LOCK_EX | LOCK_NB
+            );
+        } while (result == -1 && errno == EINTR);
+
+        if (result == -1) {
+            throw std::runtime_error(
+                "Database is already open"
+            );
+        }
+
+        std::map<std::uint64_t, SegmentState> segments;
+
+        for (const auto& item :
+            std::filesystem::directory_iterator(directory_)) {
+
+            const auto name = item.path().filename().string();
+            const auto extension = item.path().extension().string();
+
+            if (!name.starts_with("segment-") ||
+                (extension != ".sst" &&
+                 extension != ".wal")) {
+                continue;
+            }
+
+            if (!item.is_regular_file()) {
+                throw std::runtime_error("Invalid segment file");
+            }
+
+            const auto digits = name.substr(
+                8,
+                name.size() - 8 - extension.size()
+            );
+
+            std::uint64_t id = 0;
+
+            const auto parsed = std::from_chars(
+                digits.data(),
+                digits.data() + digits.size(),
+                id
+            );
+
+            if (parsed.ec != std::errc{} ||
+                parsed.ptr != digits.data() + digits.size() ||
+                id == 0 || std::to_string(id) != digits) {
+                throw std::runtime_error(
+                    "Invalid segment generation"
+                );
+            }
+
+            if (extension == ".wal") {
+                segments[id].wal = true;
+            } else {
+                segments[id].sstable = true;
+            }
+        }
+
+        std::uint64_t expected = 1;
+
+        for (const auto& [id, state] : segments) {
+
+            if (id != expected || !state.wal) {
+                throw std::runtime_error(
+                    "Missing segment generation or WAL"
+                );
+            }
+
+            if (state.sstable) {
+                disk_.add(
+                    (directory_ /
+                    segment_name(id, ".sst")).string()
+                );
+            } else if (id != segments.rbegin()->first) {
+                throw std::runtime_error(
+                    "Unexpected unflushed older segment"
+                );
+            }
+
+            if (id ==
+                std::numeric_limits<std::uint64_t>::max()) {
+                throw std::runtime_error(
+                    "Generation limit reached"
+                );
+            }
+
+            expected = id + 1;
+        }
+
+        if (!segments.empty()) {
+            const auto& [last_id, state] =
+                *segments.rbegin();
+
+            generation_ = state.sstable
+                ? last_id + 1
+                : last_id;
+        }
+
+        open_active_wal();
+        recover_active_wal();
+
+    } catch (...) {
+        wal_.reset();
+        ::close(lock_fd_);
+        lock_fd_ = -1;
+        throw;
+    }
+}
+
+LSMStore::~LSMStore() {
+    wal_.reset();
+
+    if (lock_fd_ != -1) {
+        ::close(lock_fd_);
+    }
+}
+
+void LSMStore::open_active_wal() {
+    const auto path =
+        directory_ / segment_name(generation_, ".wal");
+
+    wal_ = std::make_unique<WriteAheadLog>(
+        path.string(),
+        WALRecoveryPolicy::RepairIncompleteTail
+    );
+
+    sync_directory(directory_);
+}
+
+void LSMStore::recover_active_wal() {
+    const auto path =
+        directory_ / segment_name(generation_, ".wal");
+
+    std::ifstream input(path, std::ios::binary);
+
+    if (!input) {
+        throw std::runtime_error(
+            "Cannot open active WAL"
+        );
+    }
+
+    const auto version = validate_wal_header(input);
+
+    if (version != 3) {
+        throw std::runtime_error(
+            "LSM segments require WAL v3"
+        );
+    }
+
+    while (const auto record =
+        read_wal_record(input, version)) {
+
+        if (record->operation == WALOperation::Put) {
+            memory_.put(record->key, record->value);
+        } else {
+            memory_.erase(record->key);
+        }
+    }
+}
+
+void LSMStore::ensure_healthy() const {
+    if (failed_) {
+        throw std::runtime_error(
+            "LSMStore failed; restart required"
+        );
+    }
+}
+
+void LSMStore::put(
+    const std::string& key,
+    const std::string& value
+) {
+    ensure_healthy();
+
+    try {
+        wal_->append_put(key, value);
+        memory_.put(key, value);
+    } catch (...) {
+        failed_ = true;
+        throw;
+    }
+}
+
+void LSMStore::erase(const std::string& key) {
+    ensure_healthy();
+
+    try {
+        wal_->append_delete(key);
+        memory_.erase(key);
+    } catch (...) {
+        failed_ = true;
+        throw;
+    }
+}
+
+std::optional<std::string> LSMStore::get(
+    const std::string& key
+) {
+    ensure_healthy();
+
+    return lookup_lsm(memory_, disk_, key);
+}
+
+void LSMStore::flush() {
+    ensure_healthy();
+
+    if (memory_.size() == 0) {
+        return;
+    }
+
+    if (generation_ ==
+        std::numeric_limits<std::uint64_t>::max()) {
+        throw std::runtime_error(
+            "Generation limit reached"
+        );
+    }
+
+    try {
+        const auto destination =
+            directory_ /
+            segment_name(generation_, ".sst");
+
+        flush_memtable(memory_, destination);
+
+        disk_.add(destination.string());
+
+        wal_.reset();
+
+        ++generation_;
+
+        open_active_wal();
+
+        memory_.clear();
+
+    } catch (...) {
+        failed_ = true;
+        throw;
+    }
+}
+
+std::size_t LSMStore::memtable_size() const {
+    return memory_.size();
+}
+
+std::size_t LSMStore::sstable_count() const {
+    return disk_.size();
+}
+
+std::uint64_t LSMStore::generation() const {
+    return generation_;
+}

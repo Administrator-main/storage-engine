@@ -240,3 +240,20 @@ add_test(
     NAME lsm_read_tests
     COMMAND test_lsm_read
 )
+
+target_sources(storagecore_engine PRIVATE
+    src/lsm_store.cpp
+)
+
+add_executable(test_lsm_store
+    tests/test_lsm_store.cpp
+)
+
+target_link_libraries(
+    test_lsm_store PRIVATE storagecore_engine
+)
+
+add_test(
+    NAME lsm_store_tests
+    COMMAND test_lsm_store
+)

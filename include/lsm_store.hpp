@@ -1,0 +1,55 @@
+#pragma once
+
+#include "memtable.hpp"
+#include "sstable_set.hpp"
+#include "wal.hpp"
+
+#include <filesystem>
+#include <memory>
+#include <cstdint>
+
+class LSMStore {
+private:
+    std::filesystem::path directory_;
+    int lock_fd_ = -1;
+
+    std::uint64_t generation_ = 1;
+
+    MemTable memory_;
+    SSTableSet disk_;
+
+    std::unique_ptr<WriteAheadLog> wal_;
+
+    bool failed_ = false;
+
+    void ensure_healthy() const;
+    void open_active_wal();
+    void recover_active_wal();
+
+public:
+    explicit LSMStore(
+        const std::filesystem::path& directory
+    );
+
+    ~LSMStore();
+
+    LSMStore(const LSMStore&) = delete;
+    LSMStore& operator=(const LSMStore&) = delete;
+
+    void put(
+        const std::string& key,
+        const std::string& value
+    );
+
+    void erase(const std::string& key);
+
+    std::optional<std::string> get(
+        const std::string& key
+    );
+
+    void flush();
+
+    std::size_t memtable_size() const;
+    std::size_t sstable_count() const;
+    std::uint64_t generation() const;
+};
