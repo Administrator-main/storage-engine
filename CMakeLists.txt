@@ -257,3 +257,16 @@ add_test(
     NAME lsm_store_tests
     COMMAND test_lsm_store
 )
+
+add_executable(test_lsm_crash
+    tests/test_lsm_crash.cpp
+)
+
+target_link_libraries(
+    test_lsm_crash PRIVATE storagecore_engine
+)
+
+add_test(
+    NAME lsm_crash_tests
+    COMMAND test_lsm_crash
+)

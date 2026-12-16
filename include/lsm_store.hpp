@@ -3,6 +3,7 @@
 #include "memtable.hpp"
 #include "sstable_set.hpp"
 #include "wal.hpp"
+#include "flush.hpp"
 
 #include <filesystem>
 #include <memory>
@@ -47,7 +48,7 @@ public:
         const std::string& key
     );
 
-    void flush();
+    void flush(const FlushHook& hook = {});
 
     std::size_t memtable_size() const;
     std::size_t sstable_count() const;

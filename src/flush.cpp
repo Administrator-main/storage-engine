@@ -32,7 +32,8 @@ void sync_fd(int fd) {
 
 void flush_memtable(
     const MemTable& table,
-    const std::filesystem::path& destination
+    const std::filesystem::path& destination,
+    const FlushHook& hook
 ) {
     const auto parent =
         destination.parent_path().empty()
@@ -94,6 +95,10 @@ void flush_memtable(
             );
         }
 
+        if (hook) {
+            hook(FlushStage::BeforePublish);
+        }
+
         if (::link(
             temporary.c_str(),
             destination.c_str()
@@ -105,6 +110,10 @@ void flush_memtable(
             );
         }
 
+        if (hook) {
+            hook(FlushStage::AfterPublish);
+        }
+
         if (::unlink(temporary.c_str()) == -1) {
             throw std::system_error(
                 errno,
@@ -114,6 +123,10 @@ void flush_memtable(
         }
 
         sync_fd(directory_fd);
+
+        if (hook) {
+            hook(FlushStage::AfterDirectorySync);
+        }
 
         ::close(directory_fd);
         ::close(fd);

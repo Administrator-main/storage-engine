@@ -300,7 +300,7 @@ std::optional<std::string> LSMStore::get(
     return lookup_lsm(memory_, disk_, key);
 }
 
-void LSMStore::flush() {
+void LSMStore::flush(const FlushHook& hook) {
     ensure_healthy();
 
     if (memory_.size() == 0) {
@@ -319,17 +319,29 @@ void LSMStore::flush() {
             directory_ /
             segment_name(generation_, ".sst");
 
-        flush_memtable(memory_, destination);
+        flush_memtable(memory_, destination, hook);
 
         disk_.add(destination.string());
 
         wal_.reset();
 
+        if (hook) {
+            hook(FlushStage::AfterOldWALClose);
+        }
+
         ++generation_;
 
         open_active_wal();
 
+        if (hook) {
+            hook(FlushStage::AfterNewWALOpen);
+        }
+
         memory_.clear();
+
+        if (hook) {
+            hook(FlushStage::AfterMemTableClear);
+        }
 
     } catch (...) {
         failed_ = true;
