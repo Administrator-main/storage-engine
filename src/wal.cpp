@@ -46,7 +46,7 @@ WriteAheadLog::WriteAheadLog(
         }
 
         if (info.st_size == 0) {
-            write_all(wal_header());
+            write_all(wal_header(wal_version_));
             sync();
         } else {
             std::ifstream input(
@@ -60,9 +60,9 @@ WriteAheadLog::WriteAheadLog(
                 );
             }
 
-            validate_wal_header(input);
+            wal_version_ = validate_wal_header(input);
 
-            while (read_wal_record(input)) {
+            while (read_wal_record(input, wal_version_)) {
             }
         }
 
@@ -141,7 +141,7 @@ void WriteAheadLog::append(
     }
 
     const auto bytes = encode_wal_record(
-        {operation, key, value}
+        {operation, key, value}, wal_version_
     );
 
     try {

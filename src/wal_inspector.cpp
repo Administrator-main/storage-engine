@@ -35,7 +35,7 @@ int main(int argc, char* argv[]) {
             );
         }
 
-        validate_wal_header(input);
+        const auto version = validate_wal_header(input);
 
         std::uintmax_t last_valid_offset = 8;
         std::size_t record_count = 0;
@@ -47,7 +47,7 @@ int main(int argc, char* argv[]) {
         while (true) {
             try {
                 const auto record =
-                    read_wal_record(input);
+                    read_wal_record(input, version);
 
                 if (!record) {
                     std::cout << "Status: CLEAN\n";

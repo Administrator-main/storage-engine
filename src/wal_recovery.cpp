@@ -27,9 +27,9 @@ KVStore recover_wal(const std::string& path) {
         return store;
     }
 
-    validate_wal_header(input);
+    const auto version = validate_wal_header(input);
 
-    while (const auto record = read_wal_record(input)) {
+    while (const auto record = read_wal_record(input, version)) {
         if (record->operation == WALOperation::Put) {
             store.put(record->key, record->value);
         } else {

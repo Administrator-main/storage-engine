@@ -1,4 +1,5 @@
 #include "wal_format.hpp"
+#include "wal_frame.hpp"
 #include "binary_record.hpp"
 #include "crc32.hpp"
 
@@ -64,15 +65,18 @@ void read_exact(
 
 }
 
-std::string wal_header() {
+std::string wal_header(std::uint32_t version) {
+    if (version != 2 && version != 3) {
+        throw std::runtime_error("Unsupported WAL version");
+    }
     std::string header = "SCWL";
 
-    append_u32(header, 2);
+    append_u32(header, version);
 
     return header;
 }
 
-void validate_wal_header(std::istream& input) {
+std::uint32_t validate_wal_header(std::istream& input) {
     std::array<char, 8> header{};
 
     read_exact(
@@ -81,15 +85,21 @@ void validate_wal_header(std::istream& input) {
         header.size()
     );
 
-    if (std::string(header.data(), 8) != wal_header()) {
+    const auto version = decode_u32(header.data() + 4);
+
+    if (std::string(header.data(), 4) != "SCWL" ||
+        (version != 2 && version != 3)) {
         throw std::runtime_error(
             "Unsupported WAL format or version"
         );
     }
+
+    return version;
 }
 
 std::string encode_wal_record(
-    const WALRecord& record
+    const WALRecord& record,
+    std::uint32_t version
 ) {
     if (record.operation != WALOperation::Put &&
         record.operation != WALOperation::Delete) {
@@ -116,14 +126,74 @@ std::string encode_wal_record(
 
     auto bytes = output.str();
 
+    if (version == 3) {
+        return encode_wal_frame(bytes);
+    }
+
+    if (version != 2) {
+        throw std::runtime_error("Unsupported WAL version");
+    }
+
     append_u32(bytes, crc32(bytes));
 
     return bytes;
 }
 
 std::optional<WALRecord> read_wal_record(
-    std::istream& input
+    std::istream& input,
+    std::uint32_t version
 ) {
+    if (version == 3) {
+        const auto payload = read_wal_frame(input);
+
+        if (!payload) {
+            return std::nullopt;
+        }
+
+        if (payload->size() < 9) {
+            throw std::runtime_error("Invalid WAL payload size");
+        }
+
+        const auto operation =
+            static_cast<unsigned char>((*payload)[0]);
+
+        const auto key_size =
+            decode_u32(payload->data() + 1);
+
+        const auto value_size =
+            decode_u32(payload->data() + 5);
+
+        if (key_size > MAX_FIELD_SIZE ||
+            value_size > MAX_FIELD_SIZE ||
+            payload->size() !=
+                9 + static_cast<std::size_t>(key_size) +
+                static_cast<std::size_t>(value_size)) {
+            throw std::runtime_error("Invalid WAL payload lengths");
+        }
+
+        if (operation != static_cast<int>(WALOperation::Put) &&
+            operation != static_cast<int>(WALOperation::Delete)) {
+            throw std::runtime_error("Invalid WAL operation");
+        }
+
+        WALRecord record{
+            static_cast<WALOperation>(operation),
+            payload->substr(9, key_size),
+            payload->substr(9 + key_size, value_size)
+        };
+
+        if (record.operation == WALOperation::Delete &&
+            !record.value.empty()) {
+            throw std::runtime_error("Invalid DELETE record");
+        }
+
+        return record;
+    }
+
+    if (version != 2) {
+        throw std::runtime_error("Unsupported WAL version");
+    }
+
     const int operation = input.get();
 
     if (operation == std::char_traits<char>::eof()) {

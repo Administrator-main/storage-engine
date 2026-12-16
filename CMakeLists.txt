@@ -164,3 +164,14 @@ add_test(
     NAME wal_frame_tests
     COMMAND test_wal_frame
 )
+
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+
+add_test(
+    NAME wal_v3_tests
+    COMMAND
+        ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/test_wal_v3.py
+        $<TARGET_FILE:persistent_demo>
+        $<TARGET_FILE:wal_inspector>
+)

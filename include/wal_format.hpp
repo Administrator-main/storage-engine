@@ -1,6 +1,7 @@
 #pragma once
 
 #include "wal.hpp"
+#include <cstdint>
 
 #include <string>
 #include <optional>
@@ -12,16 +13,18 @@ struct WALRecord {
     std::string value;
 };
 
-std::string wal_header();
+std::string wal_header(std::uint32_t version = 2);
 
-void validate_wal_header(std::istream& input);
+std::uint32_t validate_wal_header(std::istream& input);
 
 std::string encode_wal_record(
-    const WALRecord& record
+    const WALRecord& record,
+    std::uint32_t version = 2
 );
 
 std::optional<WALRecord> read_wal_record(
-    std::istream& input
+    std::istream& input,
+    std::uint32_t version = 2
 );
 
 #include <stdexcept>
