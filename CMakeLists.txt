@@ -205,3 +205,21 @@ add_test(
     NAME sstable_reader_tests
     COMMAND test_sstable_reader
 )
+
+target_sources(storagecore_engine PRIVATE
+    src/memtable.cpp
+    src/flush.cpp
+)
+
+add_executable(test_memtable
+    tests/test_memtable.cpp
+)
+
+target_link_libraries(
+    test_memtable PRIVATE storagecore_engine
+)
+
+add_test(
+    NAME memtable_tests
+    COMMAND test_memtable
+)
