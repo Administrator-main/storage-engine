@@ -192,3 +192,16 @@ add_test(
     NAME sstable_tests
     COMMAND test_sstable
 )
+
+add_executable(test_sstable_reader
+    tests/test_sstable_reader.cpp
+)
+
+target_link_libraries(
+    test_sstable_reader PRIVATE storagecore_engine
+)
+
+add_test(
+    NAME sstable_reader_tests
+    COMMAND test_sstable_reader
+)

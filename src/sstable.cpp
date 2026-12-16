@@ -3,6 +3,7 @@
 #include "crc32.hpp"
 
 #include <algorithm>
+#include <iterator>
 #include <cstdint>
 #include <istream>
 #include <ostream>
@@ -95,9 +96,9 @@ void write_sstable(
     }
 }
 
-std::vector<SSTableEntry> read_sstable(
-    std::istream& input
-) {
+namespace {
+
+std::uint32_t read_sstable_header(std::istream& input) {
     std::string header(16, '\0');
 
     input.read(header.data(), header.size());
@@ -126,6 +127,16 @@ std::vector<SSTableEntry> read_sstable(
     if (count > MAX_ENTRIES) {
         throw std::runtime_error("Invalid SSTable entry count");
     }
+
+    return count;
+}
+
+}
+
+std::vector<SSTableEntry> read_sstable(
+    std::istream& input
+) {
+    const auto count = read_sstable_header(input);
 
     std::vector<SSTableEntry> entries;
 
@@ -159,4 +170,127 @@ std::vector<SSTableEntry> read_sstable(
     }
 
     return entries;
+}
+
+SSTableReader::SSTableReader(
+    const std::string& path,
+    std::size_t stride
+)
+    : input_(path, std::ios::binary),
+      stride_(stride) {
+
+    if (!input_) {
+        throw std::runtime_error("Cannot open SSTable");
+    }
+
+    if (stride_ == 0) {
+        throw std::runtime_error("Invalid index stride");
+    }
+
+    entry_count_ = read_sstable_header(input_);
+
+    std::string previous_key;
+
+    for (std::size_t i = 0; i < entry_count_; ++i) {
+        const auto offset = input_.tellg();
+
+        if (offset == std::streampos(-1)) {
+            throw std::runtime_error("Invalid SSTable offset");
+        }
+
+        const auto record = read_wal_record(input_, 3);
+
+        if (!record) {
+            throw std::runtime_error("Missing SSTable record");
+        }
+
+        if (i > 0 && previous_key >= record->key) {
+            throw std::runtime_error("Invalid SSTable ordering");
+        }
+
+        if (i % stride_ == 0) {
+            index_.push_back({
+                record->key,
+                offset,
+                i
+            });
+        }
+
+        previous_key = record->key;
+    }
+
+    if (input_.peek() != std::char_traits<char>::eof()
+        || input_.bad() || !input_.eof()) {
+        throw std::runtime_error("Invalid SSTable end");
+    }
+}
+
+std::optional<SSTableEntry> SSTableReader::lookup(
+    std::string_view key
+) {
+    if (index_.empty()) {
+        return std::nullopt;
+    }
+
+    auto it = std::upper_bound(
+        index_.begin(),
+        index_.end(),
+        key,
+        [](std::string_view target, const IndexEntry& entry) {
+            return target < std::string_view(entry.key);
+        }
+    );
+
+    if (it == index_.begin()) {
+        return std::nullopt;
+    }
+
+    const auto& index_entry = *std::prev(it);
+
+    input_.clear();
+    input_.seekg(index_entry.offset);
+
+    if (!input_) {
+        throw std::runtime_error("SSTable seek failed");
+    }
+
+    const auto limit = std::min(
+        stride_,
+        entry_count_ - index_entry.ordinal
+    );
+
+    for (std::size_t i = 0; i < limit; ++i) {
+        const auto record = read_wal_record(input_, 3);
+
+        if (!record) {
+            throw std::runtime_error("Missing indexed record");
+        }
+
+        if (record->key == key) {
+            SSTableEntry result{
+                record->key,
+                std::nullopt
+            };
+
+            if (record->operation == WALOperation::Put) {
+                result.value = record->value;
+            }
+
+            return result;
+        }
+
+        if (record->key > key) {
+            return std::nullopt;
+        }
+    }
+
+    return std::nullopt;
+}
+
+std::size_t SSTableReader::entry_count() const {
+    return entry_count_;
+}
+
+std::size_t SSTableReader::index_size() const {
+    return index_.size();
 }
