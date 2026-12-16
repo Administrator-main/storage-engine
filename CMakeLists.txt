@@ -287,3 +287,20 @@ add_test(
     NAME compaction_tests
     COMMAND test_compaction
 )
+
+target_sources(storagecore_engine PRIVATE
+    src/manifest.cpp
+)
+
+add_executable(test_manifest
+    tests/test_manifest.cpp
+)
+
+target_link_libraries(
+    test_manifest PRIVATE storagecore_engine
+)
+
+add_test(
+    NAME manifest_tests
+    COMMAND test_manifest
+)
