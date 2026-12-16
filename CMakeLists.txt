@@ -330,3 +330,16 @@ add_test(
     NAME manifest_crash_tests
     COMMAND test_manifest_crash
 )
+
+add_executable(test_garbage_collection
+    tests/test_garbage_collection.cpp
+)
+
+target_link_libraries(
+    test_garbage_collection PRIVATE storagecore_engine
+)
+
+add_test(
+    NAME garbage_collection_tests
+    COMMAND test_garbage_collection
+)

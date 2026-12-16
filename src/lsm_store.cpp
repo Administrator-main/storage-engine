@@ -12,6 +12,8 @@
 #include <limits>
 #include <map>
 #include <utility>
+#include <unordered_set>
+#include <string_view>
 #include <stdexcept>
 #include <system_error>
 
@@ -161,7 +163,7 @@ LSMStore::LSMStore(
 
         if (manifest.covered_through > 0 &&
             (segments.empty() ||
-             manifest.covered_through >
+             manifest.covered_through >=
                  segments.rbegin()->first)) {
             throw std::runtime_error(
                 "Manifest generation exceeds available segments"
@@ -175,9 +177,14 @@ LSMStore::LSMStore(
             active_tables_.push_back(path);
         }
 
-        std::uint64_t expected = 1;
+        std::uint64_t expected =
+            manifest.covered_through + 1;
 
         for (const auto& [id, state] : segments) {
+
+            if (id <= manifest.covered_through) {
+                continue;
+            }
 
             if (id != expected || !state.wal) {
                 throw std::runtime_error(
@@ -185,13 +192,7 @@ LSMStore::LSMStore(
                 );
             }
 
-            if (id <= manifest.covered_through) {
-                if (!state.sstable) {
-                    throw std::runtime_error(
-                        "Manifest covers unsealed segment"
-                    );
-                }
-            } else if (state.sstable) {
+            if (state.sstable) {
                 const auto path =
                     directory_ / segment_name(id, ".sst");
 
@@ -483,4 +484,143 @@ CompactionStats LSMStore::compact(
         failed_ = true;
         throw;
     }
+}
+
+GarbageCollectionStats LSMStore::collect_garbage() {
+    ensure_healthy();
+
+    GarbageCollectionStats stats;
+
+    const auto manifest = load_manifest(directory_);
+
+    if (!manifest || manifest->covered_through == 0) {
+        return stats;
+    }
+
+    if (manifest->covered_through >= generation_) {
+        throw std::runtime_error(
+            "Unsafe garbage collection generation"
+        );
+    }
+
+    std::unordered_set<std::string> protected_names;
+
+    for (const auto& path : active_tables_) {
+        protected_names.insert(
+            path.filename().string()
+        );
+    }
+
+    protected_names.insert(
+        segment_name(generation_, ".wal")
+    );
+
+    for (const auto& name : manifest->tables) {
+        if (!protected_names.contains(name)) {
+            throw std::runtime_error(
+                "Manifest does not match active tables"
+            );
+        }
+    }
+
+    auto parse_id = [](
+        std::string_view text,
+        std::uint64_t& id
+    ) {
+        if (text.empty()) {
+            return false;
+        }
+
+        const auto result = std::from_chars(
+            text.data(),
+            text.data() + text.size(),
+            id
+        );
+
+        return result.ec == std::errc{} &&
+            result.ptr == text.data() + text.size() &&
+            std::to_string(id) == text;
+    };
+
+    std::vector<std::filesystem::path> obsolete;
+
+    for (const auto& item :
+        std::filesystem::directory_iterator(directory_)) {
+
+        const auto name = item.path().filename().string();
+        const auto extension = item.path().extension().string();
+
+        if (protected_names.contains(name)) {
+            continue;
+        }
+
+        if (!std::filesystem::is_regular_file(
+            item.symlink_status()
+        )) {
+            continue;
+        }
+
+        std::uint64_t id = 0;
+
+        if (name.starts_with("segment-") &&
+            (extension == ".wal" || extension == ".sst")) {
+
+            const auto digits = name.substr(
+                8,
+                name.size() - 8 - extension.size()
+            );
+
+            if (parse_id(digits, id) &&
+                id > 0 &&
+                id <= manifest->covered_through) {
+
+                obsolete.push_back(item.path());
+            }
+
+        } else if (name.starts_with("compacted-") &&
+                   extension == ".sst") {
+
+            const auto stem =
+                item.path().stem().string().substr(10);
+
+            const auto separator = stem.find('-');
+
+            if (separator == std::string::npos) {
+                continue;
+            }
+
+            std::uint64_t attempt = 0;
+
+            if (parse_id(stem.substr(0, separator), id) &&
+                parse_id(stem.substr(separator + 1), attempt) &&
+                id > 0 &&
+                id <= manifest->covered_through) {
+
+                obsolete.push_back(item.path());
+            }
+        }
+    }
+
+    // Ensure the committed manifest is durable before deletion.
+    sync_directory(directory_);
+
+    try {
+        for (const auto& path : obsolete) {
+            const auto bytes =
+                std::filesystem::file_size(path);
+
+            if (std::filesystem::remove(path)) {
+                ++stats.files_removed;
+                stats.bytes_reclaimed += bytes;
+            }
+        }
+
+        sync_directory(directory_);
+
+    } catch (...) {
+        failed_ = true;
+        throw;
+    }
+
+    return stats;
 }

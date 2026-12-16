@@ -22,6 +22,11 @@ enum class CompactionStage {
 using CompactionHook =
     std::function<void(CompactionStage)>;
 
+struct GarbageCollectionStats {
+    std::size_t files_removed = 0;
+    std::uintmax_t bytes_reclaimed = 0;
+};
+
 class LSMStore {
 private:
     std::filesystem::path directory_;
@@ -66,6 +71,8 @@ public:
     void flush(const FlushHook& hook = {});
 
     CompactionStats compact(const CompactionHook& hook = {});
+
+    GarbageCollectionStats collect_garbage();
 
     std::size_t memtable_size() const;
     std::size_t sstable_count() const;
