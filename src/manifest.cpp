@@ -145,7 +145,8 @@ void sync_fd(int fd) {
 
 void save_manifest(
     const std::filesystem::path& directory,
-    const Manifest& manifest
+    const Manifest& manifest,
+    const ManifestHook& hook
 ) {
     const auto bytes = encode_manifest(manifest);
 
@@ -203,6 +204,10 @@ void save_manifest(
             );
         }
 
+        if (hook) {
+            hook(ManifestStage::BeforeRename);
+        }
+
         if (::rename(
             temporary.c_str(),
             destination.c_str()
@@ -214,7 +219,15 @@ void save_manifest(
             );
         }
 
+        if (hook) {
+            hook(ManifestStage::AfterRename);
+        }
+
         sync_fd(directory_fd);
+
+        if (hook) {
+            hook(ManifestStage::AfterDirectorySync);
+        }
 
         ::close(directory_fd);
         ::close(fd);

@@ -11,6 +11,17 @@
 #include <memory>
 #include <cstdint>
 
+enum class CompactionStage {
+    AfterSSTablePublication,
+    BeforeManifestRename,
+    AfterManifestRename,
+    AfterManifestSync,
+    AfterInstall
+};
+
+using CompactionHook =
+    std::function<void(CompactionStage)>;
+
 class LSMStore {
 private:
     std::filesystem::path directory_;
@@ -54,7 +65,7 @@ public:
 
     void flush(const FlushHook& hook = {});
 
-    CompactionStats compact();
+    CompactionStats compact(const CompactionHook& hook = {});
 
     std::size_t memtable_size() const;
     std::size_t sstable_count() const;

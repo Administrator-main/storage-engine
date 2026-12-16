@@ -390,7 +390,9 @@ std::uint64_t LSMStore::generation() const {
     return generation_;
 }
 
-CompactionStats LSMStore::compact() {
+CompactionStats LSMStore::compact(
+    const CompactionHook& hook
+) {
     ensure_healthy();
 
     if (active_tables_.size() < 2) {
@@ -430,6 +432,10 @@ CompactionStats LSMStore::compact() {
             destination
         );
 
+        if (hook) {
+            hook(CompactionStage::AfterSSTablePublication);
+        }
+
         SSTableSet replacement;
 
         replacement.add(destination.string());
@@ -439,11 +445,37 @@ CompactionStats LSMStore::compact() {
             {destination.filename().string()}
         };
 
-        save_manifest(directory_, manifest);
+        save_manifest(
+            directory_,
+            manifest,
+            [&](ManifestStage stage) {
+                if (!hook) {
+                    return;
+                }
+
+                switch (stage) {
+                case ManifestStage::BeforeRename:
+                    hook(CompactionStage::BeforeManifestRename);
+                    break;
+
+                case ManifestStage::AfterRename:
+                    hook(CompactionStage::AfterManifestRename);
+                    break;
+
+                case ManifestStage::AfterDirectorySync:
+                    hook(CompactionStage::AfterManifestSync);
+                    break;
+                }
+            }
+        );
 
         disk_ = std::move(replacement);
 
         active_tables_ = {destination};
+
+        if (hook) {
+            hook(CompactionStage::AfterInstall);
+        }
 
         return stats;
 

@@ -317,3 +317,16 @@ add_test(
     NAME lsm_compaction_tests
     COMMAND test_lsm_compaction
 )
+
+add_executable(test_manifest_crash
+    tests/test_manifest_crash.cpp
+)
+
+target_link_libraries(
+    test_manifest_crash PRIVATE storagecore_engine
+)
+
+add_test(
+    NAME manifest_crash_tests
+    COMMAND test_manifest_crash
+)
