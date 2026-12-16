@@ -67,6 +67,23 @@ with tempfile.TemporaryDirectory() as directory:
 
         print(f"[PASS] WAL v{version} compatibility")
 
+    default_wal = root / "default.wal"
+
+    run(demo, default_wal, "put", "default", "v3")
+
+    check(
+        default_wal.read_bytes()[:8] ==
+        b"SCWL" + struct.pack("<I", 3),
+        "New WAL must use version 3"
+    )
+
+    check(
+        run(demo, default_wal, "get", "default") == "v3",
+        "Default WAL recovery failed"
+    )
+
+    print("[PASS] New WAL defaults to version 3")
+
     original = (root / "v3.wal").read_bytes()
 
     offset = 8
@@ -154,4 +171,4 @@ with tempfile.TemporaryDirectory() as directory:
     print("[PASS] Incomplete tail detected")
     print("[PASS] Unsafe append prevented")
 
-print("All 8 WAL v3 regression checks passed.")
+print("All 9 WAL v3 regression checks passed.")

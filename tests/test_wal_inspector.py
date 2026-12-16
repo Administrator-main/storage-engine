@@ -47,6 +47,9 @@ with tempfile.TemporaryDirectory() as directory:
     root = Path(directory)
     normal = root / "normal.wal"
 
+    # Explicit legacy v2 fixture
+    normal.write_bytes(b"SCWL\x02\x00\x00\x00")
+
     for key, value in [
         ("a", "100"),
         ("b", "200"),

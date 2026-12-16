@@ -59,11 +59,12 @@ int main() {
         std::ifstream input(path, std::ios::binary);
 
         check(input.is_open(), "Cannot read WAL");
-        validate_wal_header(input);
+        const auto version = validate_wal_header(input);
+        check(version == 3, "New WAL must use version 3");
 
 
 
-        auto first = read_wal_record(input);
+        auto first = read_wal_record(input, version);
 
         check(
             first &&
@@ -77,7 +78,7 @@ int main() {
 
 
 
-        auto second = read_wal_record(input);
+        auto second = read_wal_record(input, version);
 
         check(
             second &&
@@ -91,7 +92,7 @@ int main() {
 
 
 
-        auto third = read_wal_record(input);
+        auto third = read_wal_record(input, version);
 
         check(
             third &&

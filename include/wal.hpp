@@ -10,7 +10,7 @@ enum class WALOperation : std::uint8_t {
 
 class WriteAheadLog {
 private:
-    unsigned int wal_version_ = 2;
+    unsigned int wal_version_ = 3;
 
 private:
     int fd_ = -1;
