@@ -7,6 +7,7 @@
 #include <cerrno>
 #include <cstdlib>
 #include <fstream>
+#include <utility>
 #include <stdexcept>
 #include <system_error>
 
@@ -30,8 +31,8 @@ void sync_fd(int fd) {
 
 }
 
-void flush_memtable(
-    const MemTable& table,
+void publish_sstable(
+    std::vector<SSTableEntry> entries,
     const std::filesystem::path& destination,
     const FlushHook& hook
 ) {
@@ -69,7 +70,7 @@ void flush_memtable(
                 );
             }
 
-            write_sstable(output, table.snapshot());
+            write_sstable(output, std::move(entries));
 
             output.close();
 
@@ -141,4 +142,16 @@ void flush_memtable(
 
         throw;
     }
+}
+
+void flush_memtable(
+    const MemTable& table,
+    const std::filesystem::path& destination,
+    const FlushHook& hook
+) {
+    publish_sstable(
+        table.snapshot(),
+        destination,
+        hook
+    );
 }

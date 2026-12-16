@@ -20,3 +20,9 @@ void flush_memtable(
     const std::filesystem::path& destination,
     const FlushHook& hook = {}
 );
+
+void publish_sstable(
+    std::vector<SSTableEntry> entries,
+    const std::filesystem::path& destination,
+    const FlushHook& hook = {}
+);

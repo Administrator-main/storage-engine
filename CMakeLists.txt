@@ -270,3 +270,20 @@ add_test(
     NAME lsm_crash_tests
     COMMAND test_lsm_crash
 )
+
+target_sources(storagecore_engine PRIVATE
+    src/compaction.cpp
+)
+
+add_executable(test_compaction
+    tests/test_compaction.cpp
+)
+
+target_link_libraries(
+    test_compaction PRIVATE storagecore_engine
+)
+
+add_test(
+    NAME compaction_tests
+    COMMAND test_compaction
+)
