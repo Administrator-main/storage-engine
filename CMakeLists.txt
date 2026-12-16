@@ -304,3 +304,16 @@ add_test(
     NAME manifest_tests
     COMMAND test_manifest
 )
+
+add_executable(test_lsm_compaction
+    tests/test_lsm_compaction.cpp
+)
+
+target_link_libraries(
+    test_lsm_compaction PRIVATE storagecore_engine
+)
+
+add_test(
+    NAME lsm_compaction_tests
+    COMMAND test_lsm_compaction
+)

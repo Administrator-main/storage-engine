@@ -4,6 +4,8 @@
 #include "sstable_set.hpp"
 #include "wal.hpp"
 #include "flush.hpp"
+#include "compaction.hpp"
+#include "manifest.hpp"
 
 #include <filesystem>
 #include <memory>
@@ -18,6 +20,8 @@ private:
 
     MemTable memory_;
     SSTableSet disk_;
+
+    std::vector<std::filesystem::path> active_tables_;
 
     std::unique_ptr<WriteAheadLog> wal_;
 
@@ -49,6 +53,8 @@ public:
     );
 
     void flush(const FlushHook& hook = {});
+
+    CompactionStats compact();
 
     std::size_t memtable_size() const;
     std::size_t sstable_count() const;

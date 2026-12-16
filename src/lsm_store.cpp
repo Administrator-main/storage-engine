@@ -11,6 +11,7 @@
 #include <fstream>
 #include <limits>
 #include <map>
+#include <utility>
 #include <stdexcept>
 #include <system_error>
 
@@ -155,6 +156,25 @@ LSMStore::LSMStore(
             }
         }
 
+        const auto manifest =
+            load_manifest(directory_).value_or(Manifest{});
+
+        if (manifest.covered_through > 0 &&
+            (segments.empty() ||
+             manifest.covered_through >
+                 segments.rbegin()->first)) {
+            throw std::runtime_error(
+                "Manifest generation exceeds available segments"
+            );
+        }
+
+        for (const auto& table : manifest.tables) {
+            const auto path = directory_ / table;
+
+            disk_.add(path.string());
+            active_tables_.push_back(path);
+        }
+
         std::uint64_t expected = 1;
 
         for (const auto& [id, state] : segments) {
@@ -165,11 +185,19 @@ LSMStore::LSMStore(
                 );
             }
 
-            if (state.sstable) {
-                disk_.add(
-                    (directory_ /
-                    segment_name(id, ".sst")).string()
-                );
+            if (id <= manifest.covered_through) {
+                if (!state.sstable) {
+                    throw std::runtime_error(
+                        "Manifest covers unsealed segment"
+                    );
+                }
+            } else if (state.sstable) {
+                const auto path =
+                    directory_ / segment_name(id, ".sst");
+
+                disk_.add(path.string());
+                active_tables_.push_back(path);
+
             } else if (id != segments.rbegin()->first) {
                 throw std::runtime_error(
                     "Unexpected unflushed older segment"
@@ -322,6 +350,7 @@ void LSMStore::flush(const FlushHook& hook) {
         flush_memtable(memory_, destination, hook);
 
         disk_.add(destination.string());
+        active_tables_.push_back(destination);
 
         wal_.reset();
 
@@ -359,4 +388,67 @@ std::size_t LSMStore::sstable_count() const {
 
 std::uint64_t LSMStore::generation() const {
     return generation_;
+}
+
+CompactionStats LSMStore::compact() {
+    ensure_healthy();
+
+    if (active_tables_.size() < 2) {
+        return {};
+    }
+
+    try {
+        const auto covered = generation_ - 1;
+
+        std::filesystem::path destination;
+
+        std::uint64_t attempt = 0;
+
+        do {
+            destination = directory_ /
+                ("compacted-" +
+                 std::to_string(covered) + "-" +
+                 std::to_string(attempt) + ".sst");
+
+            if (!std::filesystem::exists(destination)) {
+                break;
+            }
+
+            if (attempt ==
+                std::numeric_limits<std::uint64_t>::max()) {
+                throw std::runtime_error(
+                    "Compaction filename exhausted"
+                );
+            }
+
+            ++attempt;
+
+        } while (true);
+
+        const auto stats = compact_sstables(
+            active_tables_,
+            destination
+        );
+
+        SSTableSet replacement;
+
+        replacement.add(destination.string());
+
+        Manifest manifest{
+            covered,
+            {destination.filename().string()}
+        };
+
+        save_manifest(directory_, manifest);
+
+        disk_ = std::move(replacement);
+
+        active_tables_ = {destination};
+
+        return stats;
+
+    } catch (...) {
+        failed_ = true;
+        throw;
+    }
 }
