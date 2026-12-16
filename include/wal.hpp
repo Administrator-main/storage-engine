@@ -8,6 +8,11 @@ enum class WALOperation : std::uint8_t {
     Delete = 2
 };
 
+enum class WALRecoveryPolicy {
+    Strict,
+    RepairIncompleteTail
+};
+
 class WriteAheadLog {
 private:
     unsigned int wal_version_ = 3;
@@ -27,7 +32,10 @@ private:
     void sync();
 
 public:
-    explicit WriteAheadLog(const std::string& path);
+    explicit WriteAheadLog(
+        const std::string& path,
+        WALRecoveryPolicy policy = WALRecoveryPolicy::Strict
+    );
 
     ~WriteAheadLog();
 

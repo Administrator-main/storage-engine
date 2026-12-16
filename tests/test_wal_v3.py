@@ -90,6 +90,7 @@ with tempfile.TemporaryDirectory() as directory:
     count = 0
 
     while offset < len(original):
+        last_frame_start = offset
         length, length_crc = struct.unpack_from(
             "<II", original, offset
         )
@@ -148,27 +149,81 @@ with tempfile.TemporaryDirectory() as directory:
 
         print(f"[PASS] {name} corruption rejected")
 
-    path = root / "truncated.wal"
-    path.write_bytes(original[:-1])
+    prefix = original[:last_frame_start]
 
-    output = run(inspector, path, expected=2)
+    tested = 0
 
-    check(
-        "INCOMPLETE_TAIL" in output,
-        "Incomplete tail was not detected"
-    )
+    for cut in range(last_frame_start + 1, len(original)):
+        path = root / f"truncated-{cut}.wal"
+        path.write_bytes(original[:cut])
 
-    run(
-        demo, path, "put", "unsafe", "write",
-        expected=1
-    )
+        output = run(inspector, path, expected=2)
 
-    check(
-        path.read_bytes() == original[:-1],
-        "Truncated WAL was modified"
-    )
+        check(
+            "INCOMPLETE_TAIL" in output,
+            "Incomplete tail was not detected"
+        )
+
+        check(
+            run(demo, path, "get", "balance") == "200",
+            "Valid record lost during recovery"
+        )
+
+        check(
+            path.read_bytes() == prefix,
+            "Incorrect WAL repair boundary"
+        )
+
+        run(demo, path, "put", "recovered", "yes")
+
+        check(
+            run(demo, path, "get", "recovered") == "yes",
+            "Append after repair failed"
+        )
+
+        check(
+            "Status: CLEAN" in run(inspector, path),
+            "Repaired WAL is invalid"
+        )
+
+        tested += 1
+
+    check(tested > 0, "No truncation cases tested")
 
     print("[PASS] Incomplete tail detected")
-    print("[PASS] Unsafe append prevented")
+    print(f"[PASS] Automatic recovery across {tested} cut points")
 
-print("All 9 WAL v3 regression checks passed.")
+    legacy = root / "legacy-truncated.wal"
+    legacy_bytes = (root / "v2.wal").read_bytes()[:-1]
+    legacy.write_bytes(legacy_bytes)
+
+    run(demo, legacy, "get", "balance", expected=1)
+
+    check(
+        legacy.read_bytes() == legacy_bytes,
+        "Legacy WAL was modified"
+    )
+
+    print("[PASS] Legacy v2 incomplete tail rejected")
+
+    import fcntl
+
+    locked = root / "v3.wal"
+    before = locked.read_bytes()
+
+    with locked.open("rb") as handle:
+        fcntl.flock(
+            handle.fileno(),
+            fcntl.LOCK_EX | fcntl.LOCK_NB
+        )
+
+        run(demo, locked, "put", "unsafe", "write", expected=1)
+
+    check(
+        locked.read_bytes() == before,
+        "Locked WAL was modified"
+    )
+
+    print("[PASS] Exclusive WAL lock enforced")
+
+print("All 11 WAL v3 regression checks passed.")

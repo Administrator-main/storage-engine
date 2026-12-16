@@ -134,11 +134,21 @@ int main() {
             std::filesystem::file_size(truncated) - 1
         );
 
-        expect_failure([&] {
+        {
             PersistentKVStore store(truncated.string());
-        });
 
-        std::cout << "[PASS] Truncated WAL rejected\n";
+            check(store.size() == 3,
+                  "Wrong recovered size after tail repair");
+
+            check(!store.get("new").has_value(),
+                  "Incomplete record was recovered");
+
+            check(store.get("a") ==
+                  std::optional<std::string>{"300"},
+                  "Valid record lost during tail repair");
+        }
+
+        std::cout << "[PASS] Truncated WAL recovered\n";
 
         const auto invalid = temp.path / "invalid.wal";
 

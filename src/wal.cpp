@@ -4,13 +4,15 @@
 #include <fcntl.h>
 #include <unistd.h>
 #include <sys/stat.h>
+#include <sys/file.h>
 #include <cerrno>
 #include <fstream>
 #include <stdexcept>
 #include <system_error>
 
 WriteAheadLog::WriteAheadLog(
-    const std::string& path
+    const std::string& path,
+    WALRecoveryPolicy policy
 ) {
     do {
         fd_ = ::open(
@@ -29,6 +31,20 @@ WriteAheadLog::WriteAheadLog(
     }
 
     try {
+        int lock_result;
+
+        do {
+            lock_result = ::flock(fd_, LOCK_EX | LOCK_NB);
+        } while (lock_result == -1 && errno == EINTR);
+
+        if (lock_result == -1) {
+            throw std::system_error(
+                errno,
+                std::generic_category(),
+                "Cannot acquire exclusive WAL lock"
+            );
+        }
+
         struct stat info{};
 
         if (::fstat(fd_, &info) == -1) {
@@ -62,7 +78,89 @@ WriteAheadLog::WriteAheadLog(
 
             wal_version_ = validate_wal_header(input);
 
-            while (read_wal_record(input, wal_version_)) {
+            off_t last_valid_offset = 8;
+
+            auto verify_file_unchanged = [&]() {
+                struct stat current{};
+                struct stat named{};
+
+                if (::fstat(fd_, &current) == -1 ||
+                    ::stat(path.c_str(), &named) == -1) {
+                    throw std::runtime_error(
+                        "Cannot verify WAL identity"
+                    );
+                }
+
+                if (current.st_dev != named.st_dev ||
+                    current.st_ino != named.st_ino ||
+                    current.st_size != info.st_size ||
+                    named.st_size != info.st_size) {
+                    throw std::runtime_error(
+                        "WAL changed during recovery"
+                    );
+                }
+            };
+
+            verify_file_unchanged();
+
+            try {
+                while (read_wal_record(input, wal_version_)) {
+                    const auto position = input.tellg();
+
+                    if (position == std::streampos(-1)) {
+                        throw std::runtime_error(
+                            "Cannot determine WAL offset"
+                        );
+                    }
+
+                    const auto offset =
+                        static_cast<std::streamoff>(position);
+
+                    if (offset < last_valid_offset ||
+                        offset > info.st_size) {
+                        throw std::runtime_error(
+                            "Invalid WAL recovery offset"
+                        );
+                    }
+
+                    last_valid_offset =
+                        static_cast<off_t>(offset);
+                }
+
+                verify_file_unchanged();
+
+            } catch (const TruncatedWALRecord&) {
+                if (wal_version_ != 3 ||
+                    policy != WALRecoveryPolicy::RepairIncompleteTail) {
+                    throw;
+                }
+
+                verify_file_unchanged();
+
+                if (last_valid_offset < 8 ||
+                    last_valid_offset >= info.st_size) {
+                    throw std::runtime_error(
+                        "Unsafe WAL truncation offset"
+                    );
+                }
+
+                int result;
+
+                do {
+                    result = ::ftruncate(
+                        fd_, last_valid_offset
+                    );
+                } while (result == -1 && errno == EINTR);
+
+                if (result == -1) {
+                    throw std::system_error(
+                        errno,
+                        std::generic_category(),
+                        "WAL tail repair failed"
+                    );
+                }
+
+                sync();
             }
         }
 

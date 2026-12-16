@@ -6,8 +6,8 @@
 PersistentKVStore::PersistentKVStore(
     const std::string& path
 )
-    : store_(recover_wal(path)),
-      wal_(path) {
+    : wal_(path, WALRecoveryPolicy::RepairIncompleteTail),
+      store_(recover_wal(path)) {
 }
 
 void PersistentKVStore::ensure_healthy() const {

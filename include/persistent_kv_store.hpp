@@ -9,8 +9,8 @@
 
 class PersistentKVStore {
 private:
-    KVStore store_;
     WriteAheadLog wal_;
+    KVStore store_;
     bool failed_ = false;
 
     void ensure_healthy() const;
