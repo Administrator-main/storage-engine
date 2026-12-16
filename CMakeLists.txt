@@ -223,3 +223,20 @@ add_test(
     NAME memtable_tests
     COMMAND test_memtable
 )
+
+target_sources(storagecore_engine PRIVATE
+    src/sstable_set.cpp
+)
+
+add_executable(test_lsm_read
+    tests/test_lsm_read.cpp
+)
+
+target_link_libraries(
+    test_lsm_read PRIVATE storagecore_engine
+)
+
+add_test(
+    NAME lsm_read_tests
+    COMMAND test_lsm_read
+)
