@@ -175,3 +175,20 @@ add_test(
         $<TARGET_FILE:persistent_demo>
         $<TARGET_FILE:wal_inspector>
 )
+
+target_sources(storagecore_engine PRIVATE
+    src/sstable.cpp
+)
+
+add_executable(test_sstable
+    tests/test_sstable.cpp
+)
+
+target_link_libraries(
+    test_sstable PRIVATE storagecore_engine
+)
+
+add_test(
+    NAME sstable_tests
+    COMMAND test_sstable
+)
