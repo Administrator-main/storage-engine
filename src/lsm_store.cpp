@@ -298,6 +298,7 @@ void LSMStore::put(
     const std::string& key,
     const std::string& value
 ) {
+    std::lock_guard<std::mutex> lock(mutex_);
     ensure_healthy();
 
     try {
@@ -310,6 +311,7 @@ void LSMStore::put(
 }
 
 void LSMStore::erase(const std::string& key) {
+    std::lock_guard<std::mutex> lock(mutex_);
     ensure_healthy();
 
     try {
@@ -324,12 +326,14 @@ void LSMStore::erase(const std::string& key) {
 std::optional<std::string> LSMStore::get(
     const std::string& key
 ) {
+    std::lock_guard<std::mutex> lock(mutex_);
     ensure_healthy();
 
     return lookup_lsm(memory_, disk_, key);
 }
 
 void LSMStore::flush(const FlushHook& hook) {
+    std::lock_guard<std::mutex> lock(mutex_);
     ensure_healthy();
 
     if (memory_.size() == 0) {
@@ -380,20 +384,24 @@ void LSMStore::flush(const FlushHook& hook) {
 }
 
 std::size_t LSMStore::memtable_size() const {
+    std::lock_guard<std::mutex> lock(mutex_);
     return memory_.size();
 }
 
 std::size_t LSMStore::sstable_count() const {
+    std::lock_guard<std::mutex> lock(mutex_);
     return disk_.size();
 }
 
 std::uint64_t LSMStore::generation() const {
+    std::lock_guard<std::mutex> lock(mutex_);
     return generation_;
 }
 
 CompactionStats LSMStore::compact(
     const CompactionHook& hook
 ) {
+    std::lock_guard<std::mutex> lock(mutex_);
     ensure_healthy();
 
     if (active_tables_.size() < 2) {
@@ -487,6 +495,7 @@ CompactionStats LSMStore::compact(
 }
 
 GarbageCollectionStats LSMStore::collect_garbage() {
+    std::lock_guard<std::mutex> lock(mutex_);
     ensure_healthy();
 
     GarbageCollectionStats stats;

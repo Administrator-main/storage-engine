@@ -343,3 +343,22 @@ add_test(
     NAME garbage_collection_tests
     COMMAND test_garbage_collection
 )
+
+find_package(Threads REQUIRED)
+
+target_link_libraries(
+    storagecore_engine PUBLIC Threads::Threads
+)
+
+add_executable(test_concurrent_lsm
+    tests/test_concurrent_lsm.cpp
+)
+
+target_link_libraries(
+    test_concurrent_lsm PRIVATE storagecore_engine
+)
+
+add_test(
+    NAME concurrent_lsm_tests
+    COMMAND test_concurrent_lsm
+)

@@ -9,6 +9,7 @@
 
 #include <filesystem>
 #include <memory>
+#include <mutex>
 #include <cstdint>
 
 enum class CompactionStage {
@@ -29,6 +30,7 @@ struct GarbageCollectionStats {
 
 class LSMStore {
 private:
+    mutable std::mutex mutex_;
     std::filesystem::path directory_;
     int lock_fd_ = -1;
 
