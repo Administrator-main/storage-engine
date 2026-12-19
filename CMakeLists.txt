@@ -362,3 +362,11 @@ add_test(
     NAME concurrent_lsm_tests
     COMMAND test_concurrent_lsm
 )
+
+add_executable(benchmark_lsm
+    benchmarks/benchmark_lsm.cpp
+)
+
+target_link_libraries(
+    benchmark_lsm PRIVATE storagecore_engine
+)
