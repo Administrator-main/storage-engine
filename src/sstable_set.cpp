@@ -1,8 +1,12 @@
 #include "sstable_set.hpp"
 
+#ifndef STORAGECORE_INDEX_STRIDE
+#define STORAGECORE_INDEX_STRIDE 8
+#endif
+
 void SSTableSet::add(const std::string& path) {
     tables_.push_back(
-        std::make_unique<SSTableReader>(path)
+        std::make_unique<SSTableReader>(path, STORAGECORE_INDEX_STRIDE)
     );
 }
 
